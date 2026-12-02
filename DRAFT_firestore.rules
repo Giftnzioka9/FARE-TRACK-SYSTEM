@@ -1,0 +1,333 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'saccoName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'saccoName', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 120
+        && data.saccoName is string
+        && data.saccoName.size() >= 1
+        && data.saccoName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVehicle(data) {
+      return data.keys().hasAll([
+          'ownerId', 'plateNumber', 'nickname', 'routeName', 'capacity',
+          'driverName', 'conductorName', 'dailyTarget', 'mpesaTill', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'plateNumber', 'nickname', 'routeName', 'capacity',
+          'driverName', 'conductorName', 'dailyTarget', 'mpesaTill', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.plateNumber is string
+        && data.plateNumber.size() >= 4
+        && data.plateNumber.size() <= 16
+        && data.plateNumber.matches('^[A-Z0-9 ]+$')
+        && data.nickname is string
+        && data.nickname.size() >= 2
+        && data.nickname.size() <= 48
+        && data.routeName is string
+        && data.routeName.size() >= 2
+        && data.routeName.size() <= 64
+        && data.capacity is int
+        && data.capacity >= 7
+        && data.capacity <= 67
+        && data.driverName is string
+        && data.driverName.size() >= 2
+        && data.driverName.size() <= 48
+        && data.conductorName is string
+        && data.conductorName.size() >= 2
+        && data.conductorName.size() <= 48
+        && (data.dailyTarget is int || data.dailyTarget is float)
+        && data.dailyTarget >= 500
+        && data.dailyTarget <= 100000
+        && data.mpesaTill is string
+        && data.mpesaTill.size() <= 24
+        && data.mpesaTill.matches('^[A-Za-z0-9\\- ]*$')
+        && data.status is string
+        && data.status in ['Active', 'In Garage', 'Off Duty']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrip(data) {
+      return data.keys().hasAll([
+          'ownerId', 'vehicleId', 'plateNumber', 'routeName', 'direction',
+          'shiftDate', 'departureTime', 'baseFare', 'passengerCount', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'vehicleId', 'plateNumber', 'routeName', 'direction',
+          'shiftDate', 'departureTime', 'baseFare', 'passengerCount', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.vehicleId is string
+        && isValidId(data.vehicleId)
+        && data.plateNumber is string
+        && data.plateNumber.size() >= 4
+        && data.plateNumber.size() <= 16
+        && data.plateNumber.matches('^[A-Z0-9 ]+$')
+        && data.routeName is string
+        && data.routeName.size() >= 2
+        && data.routeName.size() <= 64
+        && data.direction is string
+        && data.direction in ['Inbound to CBD', 'Outbound', 'Full Round']
+        && data.shiftDate is string
+        && data.shiftDate.size() == 10
+        && data.shiftDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.departureTime is string
+        && data.departureTime.size() == 5
+        && data.departureTime.matches('^\\d{2}:\\d{2}$')
+        && (data.baseFare is int || data.baseFare is float)
+        && data.baseFare >= 10
+        && data.baseFare <= 5000
+        && data.passengerCount is int
+        && data.passengerCount >= 0
+        && data.passengerCount <= 120
+        && data.status is string
+        && data.status in ['In Progress', 'Completed', 'Settled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll([
+          'ownerId', 'vehicleId', 'plateNumber', 'tripId', 'txType', 'channel',
+          'amount', 'mpesaCode', 'payerRef', 'stage', 'shiftDate', 'status',
+          'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'vehicleId', 'plateNumber', 'tripId', 'txType', 'channel',
+          'amount', 'mpesaCode', 'payerRef', 'stage', 'shiftDate', 'status',
+          'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.vehicleId is string
+        && isValidId(data.vehicleId)
+        && data.plateNumber is string
+        && data.plateNumber.size() >= 4
+        && data.plateNumber.size() <= 16
+        && data.plateNumber.matches('^[A-Z0-9 ]+$')
+        && data.tripId is string
+        && data.tripId.size() <= 128
+        && data.tripId.matches('^(|[a-zA-Z0-9_\\-]+)$')
+        && data.txType is string
+        && data.txType in ['Passenger Fare', 'Target Remittance', 'Operating Expense', 'Crew Allowance']
+        && data.channel is string
+        && data.channel in ['M-Pesa Till', 'M-Pesa Pochi', 'Cash', 'Matatu Card']
+        && (data.amount is int || data.amount is float)
+        && data.amount >= 1
+        && data.amount <= 500000
+        && data.mpesaCode is string
+        && data.mpesaCode.size() <= 20
+        && data.mpesaCode.matches('^[A-Z0-9\\-]*$')
+        && data.payerRef is string
+        && data.payerRef.size() <= 40
+        && data.stage is string
+        && data.stage.size() >= 1
+        && data.stage.size() <= 48
+        && data.shiftDate is string
+        && data.shiftDate.size() == 10
+        && data.shiftDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.status is string
+        && data.status in ['Verified', 'Pending', 'Flagged']
+        && data.notes is string
+        && data.notes.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function ownsVehicle(vehicleId) {
+      return exists(/databases/$(database)/documents/vehicles/$(vehicleId))
+        && get(/databases/$(database)/documents/vehicles/$(vehicleId)).data.ownerId == request.auth.uid;
+    }
+
+    function ownsOptionalTrip(tripId) {
+      return tripId == ''
+        || (exists(/databases/$(database)/documents/trips/$(tripId))
+          && get(/databases/$(database)/documents/trips/$(tripId)).data.ownerId == request.auth.uid);
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{userId}/private/{docId} — PII-Isolated Operator Profile
+    // -------------------------------------------------------------------------
+    match /users/{userId}/private/{docId} {
+      allow get: if isOwner(userId) && isValidId(docId);
+      allow create: if isOwner(userId)
+        && isValidId(docId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(docId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'saccoName', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(docId);
+    }
+
+    // -------------------------------------------------------------------------
+    // /vehicles/{vehicleId} — Matatu Fleet Registry
+    // -------------------------------------------------------------------------
+    match /vehicles/{vehicleId} {
+      allow get: if isVerifiedUser() && isValidId(vehicleId) && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(vehicleId)
+        && isValidVehicle(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(vehicleId)
+        && existing().ownerId == request.auth.uid
+        && isValidVehicle(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'nickname', 'routeName', 'capacity', 'driverName', 'conductorName',
+            'dailyTarget', 'mpesaTill', 'status', 'updatedAt'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(vehicleId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // /trips/{tripId} — Route Shifts & Trips
+    // -------------------------------------------------------------------------
+    match /trips/{tripId} {
+      allow get: if isVerifiedUser() && isValidId(tripId) && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(tripId)
+        && isValidTrip(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && ownsVehicle(incoming().vehicleId);
+
+      allow update: if isVerifiedUser()
+        && isValidId(tripId)
+        && existing().ownerId == request.auth.uid
+        && existing().status != 'Settled'
+        && isValidTrip(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().vehicleId == existing().vehicleId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['passengerCount', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'direction', 'baseFare', 'passengerCount', 'status', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(tripId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // /payments/{paymentId} — Fare Collections, Remittances & Expenses
+    // -------------------------------------------------------------------------
+    match /payments/{paymentId} {
+      allow get: if isVerifiedUser() && isValidId(paymentId) && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedUser() && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(paymentId)
+        && isValidPayment(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && ownsVehicle(incoming().vehicleId)
+        && ownsOptionalTrip(incoming().tripId);
+
+      allow update: if isVerifiedUser()
+        && isValidId(paymentId)
+        && existing().ownerId == request.auth.uid
+        && existing().status != 'Verified'
+        && isValidPayment(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().vehicleId == existing().vehicleId
+        && incoming().tripId == existing().tripId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'mpesaCode', 'notes', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(paymentId)
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}

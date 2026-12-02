@@ -1,0 +1,298 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private operator profile and SACCO workspace preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 120
+        },
+        "saccoName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "saccoName", "createdAt", "updatedAt"]
+    },
+    "Vehicle": {
+      "title": "Vehicle",
+      "description": "A registered matatu vehicle tracked for daily fare collection and remittance.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "plateNumber": {
+          "type": "string",
+          "pattern": "^[A-Z0-9 ]+$",
+          "minLength": 4,
+          "maxLength": 16
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 48
+        },
+        "routeName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "capacity": {
+          "type": "integer"
+        },
+        "driverName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 48
+        },
+        "conductorName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 48
+        },
+        "dailyTarget": {
+          "type": "number"
+        },
+        "mpesaTill": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9\\- ]*$",
+          "maxLength": 24
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "In Garage", "Off Duty"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "plateNumber",
+        "nickname",
+        "routeName",
+        "capacity",
+        "driverName",
+        "conductorName",
+        "dailyTarget",
+        "mpesaTill",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Trip": {
+      "title": "Trip",
+      "description": "A matatu route run or shift used to group passenger fare collections.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "vehicleId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "plateNumber": {
+          "type": "string",
+          "pattern": "^[A-Z0-9 ]+$",
+          "minLength": 4,
+          "maxLength": 16
+        },
+        "routeName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["Inbound to CBD", "Outbound", "Full Round"]
+        },
+        "shiftDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "departureTime": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}$",
+          "maxLength": 5
+        },
+        "baseFare": {
+          "type": "number"
+        },
+        "passengerCount": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["In Progress", "Completed", "Settled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "vehicleId",
+        "plateNumber",
+        "routeName",
+        "direction",
+        "shiftDate",
+        "departureTime",
+        "baseFare",
+        "passengerCount",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "A passenger fare payment, daily remittance, or operating expense entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "vehicleId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "plateNumber": {
+          "type": "string",
+          "pattern": "^[A-Z0-9 ]+$",
+          "minLength": 4,
+          "maxLength": 16
+        },
+        "tripId": {
+          "type": "string",
+          "pattern": "^(|[a-zA-Z0-9_\\-]+)$",
+          "maxLength": 128
+        },
+        "txType": {
+          "type": "string",
+          "enum": ["Passenger Fare", "Target Remittance", "Operating Expense", "Crew Allowance"]
+        },
+        "channel": {
+          "type": "string",
+          "enum": ["M-Pesa Till", "M-Pesa Pochi", "Cash", "Matatu Card"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "mpesaCode": {
+          "type": "string",
+          "pattern": "^[A-Z0-9\\-]*$",
+          "maxLength": 20
+        },
+        "payerRef": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "stage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "shiftDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Verified", "Pending", "Flagged"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "vehicleId",
+        "plateNumber",
+        "tripId",
+        "txType",
+        "channel",
+        "amount",
+        "mpesaCode",
+        "payerRef",
+        "stage",
+        "shiftDate",
+        "status",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and SACCO workspace details isolated by userId."
+    },
+    "/vehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/Vehicle" },
+      "description": "Fleet vehicles owned and managed by the signed-in operator."
+    },
+    "/trips/{tripId}": {
+      "schema": { "$ref": "#/entities/Trip" },
+      "description": "Route trips and shifts linked to an owned vehicle."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Fare payments, remittances, and expenses linked to an owned vehicle."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "NauliLedger",
+  "description": "Matatu fleet fare collection, M-Pesa reconciliation, and daily SACCO remittance tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
