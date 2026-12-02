@@ -32,6 +32,7 @@ export interface Vehicle {
   dailyTarget: number;
   mpesaTill: string;
   status: VehicleStatus;
+  photoUrl?: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -71,4 +72,10 @@ export interface Payment {
   updatedAt?: Timestamp;
 }
 
-export type ActiveNavSection = 'overview' | 'passenger_pay' | 'collect' | 'transactions' | 'fleet';
+export type ActiveNavSection =
+  | 'overview'
+  | 'passenger_pay'
+  | 'collect'
+  | 'transactions'
+  | 'fleet'
+  | 'reports';

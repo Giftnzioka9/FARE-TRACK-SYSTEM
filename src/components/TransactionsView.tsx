@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowDownRight,
+  ArrowUpRight,
+  Banknote,
   Check,
   Download,
   Flag,
@@ -153,8 +156,56 @@ export function TransactionsView({
 
   return (
     <div className="space-y-5">
+      {/* Summary Totals Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden">
+          <div className="h-1 bg-gradient-to-r from-emerald-500 to-teal-500" />
+          <div className="p-4 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-medium text-slate-500">Filtered Passenger Fares</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-emerald-700 mt-0.5">
+                {formatKES(totalFares)}
+              </div>
+            </div>
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              <ArrowUpRight className="w-4 h-4" />
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden">
+          <div className="h-1 bg-gradient-to-r from-amber-500 to-orange-500" />
+          <div className="p-4 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-medium text-slate-500">Expenses &amp; Allowances</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                {formatKES(totalExpenses)}
+              </div>
+            </div>
+            <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+              <ArrowDownRight className="w-4 h-4" />
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden">
+          <div className="h-1 bg-gradient-to-r from-blue-500 to-indigo-500" />
+          <div className="p-4 flex items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-medium text-slate-500">Target Remittances</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                {formatKES(totalRemittances)}
+              </div>
+            </div>
+            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
+              <Banknote className="w-4 h-4" />
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* Filter & Export Bar */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
+      <div className="bg-white border border-slate-200/90 rounded-xl p-4 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="relative flex-1 min-w-[220px] max-w-md">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />

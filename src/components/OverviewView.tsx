@@ -1,15 +1,21 @@
 import { useEffect, useState } from 'react';
 import {
+  Bus,
   Check,
   CheckCircle2,
   Database,
   ExternalLink,
   Plus,
   QrCode,
+  ShieldCheck,
   Smartphone,
+  Wallet,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { formatKES } from '../lib/validation';
+import { getVehicleMedia, NAIROBI_SKYLINE_HERO } from '../lib/vehicleMedia';
 import type { ActiveNavSection, Payment, Vehicle } from '../types/matatu';
+import { CollectionChart } from './CollectionChart';
 import type { BroadcastFarePayload } from './PassengerPayPortal';
 import { buildPassengerPayUrl, QrStickerModal } from './QrStickerModal';
 import { PaymentStatusLabel } from './StatusLabel';
@@ -58,6 +64,7 @@ export function OverviewView({
   const [payError, setPayError] = useState<string | null>(null);
   const [lastReceipt, setLastReceipt] = useState<string | null>(null);
   const [darajaConfigured, setDarajaConfigured] = useState(false);
+  const [bannerError, setBannerError] = useState(false);
 
   useEffect(() => {
     if (!payVehicleId && vehicles[0]) {
@@ -267,104 +274,227 @@ export function OverviewView({
     );
   }
 
+  const digitalSharePct =
+    grossFares > 0 ? Math.round((digitalFares / grossFares) * 100) : 0;
+  const activeVehiclesCount = vehicles.filter((v) => v.status === 'Active').length;
+
   return (
     <div className="space-y-6">
-      {/* Top 3-Column Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <div className="text-xs font-medium text-slate-500 mb-1.5">
-            Fares Collected ({selectedDate})
+      {/* Nairobi Skyline Operations Banner */}
+      <div className="relative rounded-xl overflow-hidden bg-slate-900 border border-slate-200/90 min-h-[140px] flex items-end">
+        {!bannerError && (
+          <img
+            src={NAIROBI_SKYLINE_HERO}
+            alt="Nairobi city skyline overlooking green parkland"
+            referrerPolicy="no-referrer"
+            onError={() => setBannerError(true)}
+            className="absolute inset-0 w-full h-full object-cover object-center"
+          />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-r from-slate-950/90 via-slate-950/70 to-slate-950/30" />
+        <div className="relative z-10 w-full p-5 sm:px-6 sm:py-5 flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1 max-w-xl">
+            <div className="text-xs font-semibold text-emerald-300">
+              Nairobi Matatu Operations · {selectedDate}
+            </div>
+            <h1
+              className="text-lg sm:text-xl font-bold text-white tracking-tight"
+              style={{ textWrap: 'balance' }}
+            >
+              Live Fare Collections &amp; Daily Remittances
+            </h1>
+            <p className="text-xs text-slate-200 tabular-nums">
+              {activeVehiclesCount} active vehicles tracking against M-Pesa Till and Cash targets
+            </p>
           </div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mb-1">
-            {formatKES(grossFares)}
-          </div>
-          <div className="text-xs text-slate-500 tabular-nums">
-            {farePayments.length} passenger payments · Net {formatKES(netCollected)}
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <div className="text-xs font-medium text-slate-500 mb-1.5">M-Pesa vs Cash</div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-emerald-700 mb-1">
-            {formatKES(digitalFares)}
-          </div>
-          <div className="text-xs text-slate-500 tabular-nums">
-            Digital M-Pesa · Cash {formatKES(cashFares)}
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <div className="text-xs font-medium text-slate-500 mb-1.5">Payment Integration</div>
-          <div className="text-base font-semibold text-slate-900 mb-1">
-            {darajaConfigured ? 'Safaricom Daraja Live' : 'Instant Checkout Active'}
-          </div>
-          <div className="text-xs text-slate-500">
-            {darajaConfigured
-              ? 'Real M-Pesa STK Push enabled'
-              : 'Auto-reflects QR & M-Pesa payments live'}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('passenger_pay')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              <span>Passenger Pay</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('reports')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900/80 border border-white/25 hover:bg-slate-900 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <span>Daily Report</span>
+            </button>
           </div>
         </div>
       </div>
+
+      {/* Top 3-Column Summary Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden">
+          <div className="h-1 bg-gradient-to-r from-emerald-500 to-teal-500" />
+          <div className="p-5 flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-slate-500 mb-1.5">
+                Fares Collected ({selectedDate})
+              </div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mb-1">
+                {formatKES(grossFares)}
+              </div>
+              <div className="text-xs text-slate-500 tabular-nums">
+                {farePayments.length} fares · Net {formatKES(netCollected)}
+              </div>
+            </div>
+            <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              <Wallet className="w-4 h-4" />
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden">
+          <div className="h-1 bg-gradient-to-r from-amber-500 to-orange-500" />
+          <div className="p-5 flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-slate-500 mb-1.5">
+                M-Pesa vs Cash
+              </div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-emerald-700 mb-1">
+                {formatKES(digitalFares)}
+              </div>
+              <div className="text-xs text-slate-500 tabular-nums">
+                {digitalSharePct}% digital · Cash {formatKES(cashFares)}
+              </div>
+            </div>
+            <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center shrink-0">
+              <Smartphone className="w-4 h-4" />
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden">
+          <div className="h-1 bg-gradient-to-r from-blue-500 to-indigo-500" />
+          <div className="p-5 flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-slate-500 mb-1.5">
+                Payment Integration
+              </div>
+              <div className="text-base font-semibold text-slate-900 mb-1">
+                {darajaConfigured ? 'Safaricom Daraja Live' : 'Instant Checkout Active'}
+              </div>
+              <div className="text-xs text-slate-500 tabular-nums">
+                {activeVehiclesCount} active of {vehicles.length} matatus
+              </div>
+            </div>
+            <div className="w-9 h-9 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-4 h-4" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Collections & Boarding Stage Analytics */}
+      <CollectionChart
+        vehicles={vehicles}
+        payments={payments}
+        selectedDate={selectedDate}
+      />
 
       {/* Main Split: Left = Vehicle Totals + Live Incoming Fare Table | Right = Integrated Passenger Pay */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-7 space-y-6">
           {/* Per-Matatu Live Totals */}
-          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <section className="bg-white border border-slate-200/90 rounded-xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-900">
-                Fleet Totals Today
-              </h2>
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Fleet Totals Today
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Daily target progress per registration plate
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => onNavigate('fleet')}
-                className="text-xs font-medium text-emerald-700 hover:text-emerald-800 cursor-pointer whitespace-nowrap"
+                className="text-xs font-medium text-emerald-700 hover:text-emerald-800 cursor-pointer whitespace-nowrap shrink-0"
               >
                 Manage Matatus
               </button>
             </div>
             <div className="divide-y divide-slate-100">
-              {vehicles.map((v) => {
+              {vehicles.map((v, idx) => {
                 const vehFares = farePayments.filter((p) => p.vehicleId === v.id);
                 const collected = vehFares.reduce((sum, p) => sum + p.amount, 0);
                 const pct = Math.min(
                   100,
                   Math.round((collected / Math.max(1, v.dailyTarget)) * 100)
                 );
+                const remaining = Math.max(0, v.dailyTarget - collected);
+                const isTargeted = selectedVehicle?.id === v.id;
+                const media = getVehicleMedia(v, idx);
+                const barClass =
+                  pct >= 100
+                    ? 'bg-gradient-to-r from-emerald-500 to-teal-500'
+                    : pct >= 50
+                      ? 'bg-emerald-600'
+                      : 'bg-amber-500';
 
                 return (
                   <div
                     key={v.id}
-                    className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-4"
+                    className={`px-5 py-3.5 flex flex-wrap items-center justify-between gap-4 transition-colors duration-150 ${
+                      isTargeted ? 'bg-emerald-50/40' : 'hover:bg-slate-50/70'
+                    }`}
                   >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="font-mono text-sm font-bold text-slate-900">
-                          {v.plateNumber}
-                        </span>
-                        <span className="text-slate-300" aria-hidden="true">
-                          ·
-                        </span>
-                        <span className="text-xs font-medium text-slate-700 truncate">
-                          {v.nickname}
-                        </span>
-                        <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
-                          ·
-                        </span>
-                        <span className="text-xs text-slate-500 hidden sm:inline tabular-nums">
-                          {vehFares.length} fares
-                        </span>
-                      </div>
-                      <div className="w-full max-w-xs h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-emerald-600 transition-all duration-300"
-                          style={{ width: `${pct}%` }}
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      {media ? (
+                        <img
+                          src={media.src}
+                          alt={media.alt}
+                          referrerPolicy="no-referrer"
+                          className="w-14 h-10 rounded-lg object-cover border border-slate-200 shrink-0 hidden sm:block"
                         />
+                      ) : (
+                        <div className="w-14 h-10 rounded-lg bg-slate-100 border border-slate-200 hidden sm:flex items-center justify-center text-slate-400 shrink-0">
+                          <Bus className="w-4 h-4" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mb-1.5">
+                          <span className="font-mono text-sm font-bold text-slate-900">
+                            {v.plateNumber}
+                          </span>
+                          {v.nickname && (
+                            <>
+                              <span className="text-slate-300" aria-hidden="true">
+                                ·
+                              </span>
+                              <span className="text-xs font-medium text-slate-700 truncate">
+                                {v.nickname}
+                              </span>
+                            </>
+                          )}
+                          <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className="text-xs text-slate-500 hidden sm:inline tabular-nums">
+                            {vehFares.length} fares · {remaining > 0 ? `${formatKES(remaining)} left` : 'Target reached'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2.5 max-w-sm">
+                          <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full transition-all duration-300 ${barClass}`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <span className="text-xs font-mono font-semibold text-slate-600 tabular-nums w-9 text-right">
+                            {pct}%
+                          </span>
+                        </div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3 shrink-0">
-                      <div className="text-right">
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div className="text-right mr-1">
                         <div className="font-mono text-sm font-bold text-slate-900 tabular-nums">
                           {formatKES(collected)}
                         </div>
@@ -374,9 +504,21 @@ export function OverviewView({
                       </div>
                       <button
                         type="button"
+                        onClick={() => setPayVehicleId(v.id)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          isTargeted
+                            ? 'bg-emerald-700 text-white border-emerald-700'
+                            : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                        }`}
+                      >
+                        <Smartphone className="w-3.5 h-3.5" />
+                        <span>Pay</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setQrVehicle(v)}
                         title="Show Passenger QR Sticker"
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 hover:bg-slate-100 rounded-md cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 hover:bg-slate-100 rounded-md cursor-pointer whitespace-nowrap shrink-0"
                       >
                         <QrCode className="w-3.5 h-3.5" />
                         <span>QR</span>
@@ -389,7 +531,7 @@ export function OverviewView({
           </section>
 
           {/* Live Incoming Fares Stream */}
-          <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <section className="bg-white border border-slate-200/90 rounded-xl overflow-hidden">
             <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-4">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">
@@ -402,7 +544,7 @@ export function OverviewView({
               <button
                 type="button"
                 onClick={() => onNavigate('transactions')}
-                className="text-xs font-medium text-emerald-700 hover:text-emerald-800 cursor-pointer whitespace-nowrap"
+                className="text-xs font-medium text-emerald-700 hover:text-emerald-800 cursor-pointer whitespace-nowrap shrink-0"
               >
                 Full Ledger
               </button>
@@ -417,7 +559,7 @@ export function OverviewView({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
+                    <tr className="border-b border-slate-200 bg-slate-50/90 text-xs font-medium text-slate-500">
                       <th className="py-2.5 px-4">Matatu</th>
                       <th className="py-2.5 px-4">Passenger / Stage</th>
                       <th className="py-2.5 px-4">M-Pesa Code</th>
@@ -427,7 +569,13 @@ export function OverviewView({
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs">
                     {farePayments.slice(0, 10).map((p) => (
-                      <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
+                      <motion.tr
+                        key={p.id}
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.16 }}
+                        className="hover:bg-slate-50/80 transition-colors"
+                      >
                         <td className="py-2.5 px-4 font-mono font-semibold text-slate-900 whitespace-nowrap">
                           {p.plateNumber}
                         </td>
@@ -458,7 +606,7 @@ export function OverviewView({
                         <td className="py-2.5 px-4 text-right font-mono font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
                           +{formatKES(p.amount)}
                         </td>
-                      </tr>
+                      </motion.tr>
                     ))}
                   </tbody>
                 </table>
@@ -468,30 +616,49 @@ export function OverviewView({
         </div>
 
         {/* Right Column: Integrated Passenger Fare Checkout */}
-        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-          <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
-            <div>
-              <div className="text-xs font-medium text-emerald-700 mb-0.5">
-                Passenger Fare Payment
+        <div className="lg:col-span-5 bg-white border border-slate-200/90 rounded-xl overflow-hidden">
+          <div className="h-1 bg-gradient-to-r from-emerald-600 via-teal-500 to-amber-500" />
+          <div className="p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-3 min-w-0">
+                {selectedVehicle && (() => {
+                  const selectedMedia = getVehicleMedia(selectedVehicle);
+                  return selectedMedia ? (
+                    <img
+                      src={selectedMedia.src}
+                      alt={selectedMedia.alt}
+                      referrerPolicy="no-referrer"
+                      className="w-14 h-10 rounded-lg object-cover border border-slate-200 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-14 h-10 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                      <Bus className="w-4 h-4" />
+                    </div>
+                  );
+                })()}
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-emerald-700 mb-0.5">
+                    Passenger Fare Payment
+                  </div>
+                  <h2 className="text-base font-semibold text-slate-900 truncate">
+                    Pay or Trigger M-Pesa Fare
+                  </h2>
+                  <p className="text-xs text-slate-500 truncate">
+                    Payments reflect instantly in the live feed.
+                  </p>
+                </div>
               </div>
-              <h2 className="text-base font-semibold text-slate-900">
-                Pay or Trigger M-Pesa Fare
-              </h2>
-              <p className="text-xs text-slate-500">
-                Payments submitted here reflect instantly in the live feed on the left.
-              </p>
+              {selectedVehicle && (
+                <button
+                  type="button"
+                  onClick={() => setQrVehicle(selectedVehicle)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 hover:bg-slate-100 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span>QR</span>
+                </button>
+              )}
             </div>
-            {selectedVehicle && (
-              <button
-                type="button"
-                onClick={() => setQrVehicle(selectedVehicle)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 hover:bg-slate-100 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <QrCode className="w-3.5 h-3.5" />
-                <span>QR</span>
-              </button>
-            )}
-          </div>
 
           <form onSubmit={(e) => void handlePassengerPay(e)} className="space-y-4">
             <div>
@@ -506,7 +673,7 @@ export function OverviewView({
               >
                 {vehicles.map((v) => (
                   <option key={v.id} value={v.id}>
-                    {v.plateNumber} — {v.nickname} ({v.mpesaTill || 'No Till'})
+                    {v.plateNumber}{v.nickname ? ` — ${v.nickname}` : ''} ({v.mpesaTill || 'No Till'})
                   </option>
                 ))}
               </select>
@@ -677,6 +844,7 @@ export function OverviewView({
               </a>
             </div>
           )}
+          </div>
         </div>
       </div>
 

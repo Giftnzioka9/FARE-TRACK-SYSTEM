@@ -54,12 +54,12 @@
         },
         "nickname": {
           "type": "string",
-          "minLength": 2,
+          "minLength": 0,
           "maxLength": 48
         },
         "routeName": {
           "type": "string",
-          "minLength": 2,
+          "minLength": 0,
           "maxLength": 64
         },
         "capacity": {
@@ -67,12 +67,12 @@
         },
         "driverName": {
           "type": "string",
-          "minLength": 2,
+          "minLength": 0,
           "maxLength": 48
         },
         "conductorName": {
           "type": "string",
-          "minLength": 2,
+          "minLength": 0,
           "maxLength": 48
         },
         "dailyTarget": {
@@ -86,6 +86,11 @@
         "status": {
           "type": "string",
           "enum": ["Active", "In Garage", "Off Duty"]
+        },
+        "photoUrl": {
+          "type": "string",
+          "pattern": "^(|none|preset:[a-z0-9\\-]+|data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+|https://.+)$",
+          "maxLength": 48000
         },
         "createdAt": {
           "type": "string",

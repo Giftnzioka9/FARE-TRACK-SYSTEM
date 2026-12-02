@@ -66,7 +66,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'plateNumber', 'nickname', 'routeName', 'capacity',
           'driverName', 'conductorName', 'dailyTarget', 'mpesaTill', 'status',
-          'createdAt', 'updatedAt'
+          'photoUrl', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string
         && isValidId(data.ownerId)
@@ -76,19 +76,15 @@ service cloud.firestore {
         && data.plateNumber.size() <= 16
         && data.plateNumber.matches('^[A-Z0-9 ]+$')
         && data.nickname is string
-        && data.nickname.size() >= 2
         && data.nickname.size() <= 48
         && data.routeName is string
-        && data.routeName.size() >= 2
         && data.routeName.size() <= 64
         && data.capacity is int
         && data.capacity >= 7
         && data.capacity <= 67
         && data.driverName is string
-        && data.driverName.size() >= 2
         && data.driverName.size() <= 48
         && data.conductorName is string
-        && data.conductorName.size() >= 2
         && data.conductorName.size() <= 48
         && (data.dailyTarget is int || data.dailyTarget is float)
         && data.dailyTarget >= 500
@@ -98,6 +94,14 @@ service cloud.firestore {
         && data.mpesaTill.matches('^[A-Za-z0-9\\- ]*$')
         && data.status is string
         && data.status in ['Active', 'In Garage', 'Off Duty']
+        && (
+          !('photoUrl' in data)
+          || (
+            data.photoUrl is string
+            && data.photoUrl.size() <= 48000
+            && data.photoUrl.matches('^(|none|preset:[a-z0-9\\-]+|data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+|https://.+)$')
+          )
+        )
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -248,10 +252,11 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'nickname', 'routeName', 'capacity', 'driverName', 'conductorName',
-            'dailyTarget', 'mpesaTill', 'status', 'updatedAt'
+            'plateNumber', 'nickname', 'routeName', 'capacity', 'driverName', 'conductorName',
+            'dailyTarget', 'mpesaTill', 'status', 'photoUrl', 'updatedAt'
           ])
           || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['mpesaTill', 'updatedAt'])
         );
 
       allow delete: if isVerifiedUser()

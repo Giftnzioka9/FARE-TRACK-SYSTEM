@@ -5,13 +5,17 @@ import {
   CheckCircle2,
   ExternalLink,
   Lock,
+  Printer,
   QrCode,
   Receipt,
   Smartphone,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { formatKES, getTodayDateString } from '../lib/validation';
+import { getVehicleMedia, NAIROBI_CBD_BANNER } from '../lib/vehicleMedia';
 import type { Vehicle } from '../types/matatu';
 import { buildPassengerPayUrl, QrStickerModal } from './QrStickerModal';
+import { SeatMapPicker } from './SeatMapPicker';
 
 export interface BroadcastFarePayload {
   id: string;
@@ -37,6 +41,7 @@ export interface PassengerTarget {
   routeName: string;
   mpesaTill: string;
   defaultFare: number;
+  photoUrl?: string;
 }
 
 interface PassengerReceipt {
@@ -44,6 +49,7 @@ interface PassengerReceipt {
   amount: number;
   plateNumber: string;
   stage: string;
+  seat: string;
   phone: string;
   time: string;
 }
@@ -156,6 +162,7 @@ export function PassengerPayPortal({
         routeName: v.routeName,
         mpesaTill: v.mpesaTill,
         defaultFare: 100,
+        photoUrl: v.photoUrl,
       }));
 
   const target: PassengerTarget | null = standaloneTarget
@@ -195,6 +202,7 @@ export function PassengerPayPortal({
       amount: paidAmount,
       plateNumber,
       stage,
+      seat: seatNote.trim(),
       phone: maskedPhone,
       time: timeStr,
     };
@@ -382,91 +390,222 @@ export function PassengerPayPortal({
       );
     }
 
+    const currentStep = receipt ? 3 : stkSession ? 2 : 1;
+    const steps = [
+      { num: 1, label: 'Trip & Fare' },
+      { num: 2, label: 'M-Pesa PIN' },
+      { num: 3, label: 'Paid Ticket' },
+    ];
+
     return (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Passenger Fare & STK Push Checkout */}
-        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-5">
-          <div className="pb-4 border-b border-slate-100 flex items-start justify-between gap-4">
-            <div>
-              <div className="text-xs font-medium text-emerald-700 mb-1">
-                Passenger Fare Checkout · M-Pesa STK Push
-              </div>
-              <h2 className="text-xl font-bold font-mono text-slate-900">
-                {target.plateNumber}
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {target.nickname} · {target.routeName}
-                {target.mpesaTill ? ` · ${target.mpesaTill}` : ''}
-              </p>
+        <div className="lg:col-span-7 bg-white border border-slate-200/90 rounded-xl overflow-hidden">
+          <div className="h-1 bg-gradient-to-r from-emerald-600 via-teal-500 to-amber-500" />
+          <div className="p-6 space-y-5">
+            {/* 3-Step Progress Strip */}
+            <div className="grid grid-cols-3 gap-2 pb-4 border-b border-slate-100">
+              {steps.map((step) => {
+                const done = currentStep > step.num;
+                const active = currentStep === step.num;
+                return (
+                  <div key={step.num} className="flex items-center gap-2 min-w-0">
+                    <span
+                      className={`w-6 h-6 rounded-full text-xs font-mono font-bold flex items-center justify-center shrink-0 transition-colors duration-150 ${
+                        done
+                          ? 'bg-emerald-600 text-white'
+                          : active
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-slate-100 text-slate-400'
+                      }`}
+                    >
+                      {done ? '✓' : step.num}
+                    </span>
+                    <span
+                      className={`text-xs truncate ${
+                        active || done ? 'font-semibold text-slate-900' : 'text-slate-400'
+                      }`}
+                    >
+                      {step.label}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
 
-            {!isPublicPassengerView && activeOperatorVehicle && (
-              <button
-                type="button"
-                onClick={() => setQrModalVehicle(activeOperatorVehicle)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 hover:bg-slate-100 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <QrCode className="w-3.5 h-3.5" />
-                <span>QR Sticker</span>
-              </button>
-            )}
-          </div>
-
-          {availableTargets.length > 1 && !standaloneTarget && (
-            <div>
-              <label htmlFor="pp-veh" className="block text-xs font-medium text-slate-700 mb-1.5">
-                Choose Your Matatu
-              </label>
-              <select
-                id="pp-veh"
-                value={target.vehicleId}
-                onChange={(e) => {
-                  setSelectedVehicleId(e.target.value);
-                  setReceipt(null);
-                  setStkSession(null);
-                }}
-                className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
-              >
-                {availableTargets.map((v) => (
-                  <option key={v.vehicleId} value={v.vehicleId}>
-                    {v.plateNumber} — {v.nickname} ({v.routeName})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {receipt ? (
-            <div className="p-6 rounded-xl border border-emerald-200 bg-emerald-50 text-center space-y-3">
-              <CheckCircle2 className="w-10 h-10 text-emerald-700 mx-auto" />
-              <div className="text-base font-bold text-slate-900">
-                Payment Complete &amp; Reflected
-              </div>
-              <div className="font-mono text-2xl font-bold text-emerald-800 tabular-nums">
-                {formatKES(receipt.amount)}
-              </div>
-              <p className="text-xs text-slate-700 leading-relaxed">
-                M-Pesa Receipt <strong className="font-mono">{receipt.code}</strong> confirmed
-                from <strong>{receipt.phone}</strong> for{' '}
-                <strong className="font-mono">{receipt.plateNumber}</strong> ({receipt.stage}).
-              </p>
-              <button
-                type="button"
-                onClick={() => setReceipt(null)}
-                className="mt-2 inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
-              >
-                Pay Another Fare
-              </button>
-            </div>
-          ) : stkSession ? (
-            <div className="border border-slate-300 rounded-xl overflow-hidden bg-slate-900 text-white">
-              <div className="px-5 py-3.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
-                <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
-                  <Smartphone className="w-4 h-4" />
-                  <span>M-Pesa STK Push Sent to {stkSession.maskedPhone}</span>
+            <div className="pb-4 border-b border-slate-100 flex items-start justify-between gap-4">
+              <div className="flex items-center gap-3.5 min-w-0">
+                {(() => {
+                  const targetMedia = getVehicleMedia(target);
+                  return targetMedia ? (
+                    <img
+                      src={targetMedia.src}
+                      alt={targetMedia.alt}
+                      referrerPolicy="no-referrer"
+                      className="w-16 h-12 rounded-lg object-cover border border-slate-200 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-16 h-12 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                      <Bus className="w-5 h-5" />
+                    </div>
+                  );
+                })()}
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-emerald-700 mb-0.5">
+                    Passenger Fare Checkout · M-Pesa STK Push
+                  </div>
+                  <h2 className="text-xl font-bold font-mono text-slate-900">
+                    {target.plateNumber}
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5 truncate">
+                    {[target.nickname, target.routeName, target.mpesaTill]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
                 </div>
-                <Lock className="w-3.5 h-3.5 text-slate-400" />
               </div>
+
+              {!isPublicPassengerView && activeOperatorVehicle && (
+                <button
+                  type="button"
+                  onClick={() => setQrModalVehicle(activeOperatorVehicle)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 hover:bg-slate-100 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span>QR Sticker</span>
+                </button>
+              )}
+            </div>
+
+            {availableTargets.length > 1 && !standaloneTarget && !receipt && !stkSession && (
+              <div>
+                <div className="text-xs font-medium text-slate-700 mb-2">
+                  Tap Your Matatu
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {availableTargets.map((v, idx) => {
+                    const selected = v.vehicleId === target.vehicleId;
+                    const media = getVehicleMedia(v, idx);
+                    return (
+                      <button
+                        key={v.vehicleId}
+                        type="button"
+                        onClick={() => {
+                          setSelectedVehicleId(v.vehicleId);
+                          setReceipt(null);
+                          setStkSession(null);
+                        }}
+                        className={`text-left p-2.5 rounded-lg border transition-colors duration-150 cursor-pointer flex items-center gap-3 ${
+                          selected
+                            ? 'border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-600'
+                            : 'border-slate-200 bg-slate-50/50 hover:bg-slate-50 hover:border-slate-300'
+                        }`}
+                      >
+                        {media ? (
+                          <img
+                            src={media.src}
+                            alt={media.alt}
+                            referrerPolicy="no-referrer"
+                            className="w-14 h-10 rounded-md object-cover border border-slate-200 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-14 h-10 rounded-md bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 shrink-0">
+                            <Bus className="w-4 h-4" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2 mb-0.5">
+                            <span className="font-mono text-sm font-bold text-slate-900">
+                              {v.plateNumber}
+                            </span>
+                            {v.mpesaTill && (
+                              <span className="font-mono text-[11px] text-slate-500 truncate">
+                                {v.mpesaTill}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-slate-600 truncate">
+                            {[v.nickname, v.routeName].filter(Boolean).join(' · ') || 'Matatu'}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {receipt ? (
+              <motion.div
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.18 }}
+                className="rounded-xl bg-emerald-50/70 border border-emerald-200 overflow-hidden"
+              >
+                <div className="p-6 text-center space-y-2">
+                  <CheckCircle2 className="w-10 h-10 text-emerald-700 mx-auto" />
+                  <div className="text-xs font-semibold text-emerald-800">
+                    Digital Matatu Fare Ticket
+                  </div>
+                  <div className="font-mono text-3xl font-bold text-slate-900 tabular-nums">
+                    {formatKES(receipt.amount)}
+                  </div>
+                  <div className="text-xs text-slate-600">
+                    Confirmed &amp; reflected live on operator dashboard
+                  </div>
+                </div>
+
+                <div className="border-t border-dashed border-emerald-300 px-6 py-4 bg-white/80 grid grid-cols-2 gap-y-2.5 gap-x-4 text-xs">
+                  <div>
+                    <div className="text-slate-500">M-Pesa Receipt</div>
+                    <div className="font-mono font-bold text-slate-900">{receipt.code}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-slate-500">Matatu Plate</div>
+                    <div className="font-mono font-bold text-slate-900">{receipt.plateNumber}</div>
+                  </div>
+                  <div>
+                    <div className="text-slate-500">Boarding Stage &amp; Seat</div>
+                    <div className="font-medium text-slate-900">
+                      {receipt.stage}
+                      {receipt.seat ? ` · ${receipt.seat}` : ''}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-slate-500">Paid At</div>
+                    <div className="font-mono text-slate-900 tabular-nums">
+                      {receipt.time} · {receipt.phone}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="px-6 py-4 bg-emerald-50/40 border-t border-emerald-200/70 flex flex-wrap items-center justify-center gap-2.5 print:hidden">
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Print / Save Ticket</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReceipt(null)}
+                    className="inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Pay Another Fare
+                  </button>
+                </div>
+              </motion.div>
+            ) : stkSession ? (
+              <div className="border border-slate-300 rounded-xl overflow-hidden bg-slate-900 text-white">
+                <div className="px-5 py-3.5 bg-slate-950 border-b border-slate-800 flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
+                    <Smartphone className="w-4 h-4" />
+                    <span>M-Pesa STK Push Sent to {stkSession.maskedPhone}</span>
+                  </div>
+                  <Lock className="w-3.5 h-3.5 text-slate-400" />
+                </div>
 
               <div className="p-6 space-y-4">
                 <div className="space-y-1">
@@ -591,7 +730,7 @@ export function PassengerPayPortal({
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div>
                   <label htmlFor="pp-stage" className="block text-xs font-medium text-slate-700 mb-1.5">
                     Stage / Stop
@@ -605,7 +744,7 @@ export function PassengerPayPortal({
                     onChange={(e) => setStage(e.target.value)}
                     className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600 mb-2"
                   />
-                  <div className="flex flex-wrap gap-1">
+                  <div className="flex flex-wrap gap-1 mb-4">
                     {STAGE_OPTIONS.map((s) => (
                       <button
                         key={s}
@@ -621,22 +760,29 @@ export function PassengerPayPortal({
                       </button>
                     ))}
                   </div>
-                </div>
 
-                <div>
                   <label htmlFor="pp-seat" className="block text-xs font-medium text-slate-700 mb-1.5">
-                    Seat Number (Optional)
+                    Selected Seat / Note
                   </label>
                   <input
                     id="pp-seat"
                     type="text"
                     maxLength={20}
-                    placeholder="e.g. Seat 04"
+                    placeholder="Tap cabin seat or type"
                     value={seatNote}
                     onChange={(e) => setSeatNote(e.target.value)}
                     className="w-full h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
                 </div>
+
+                <SeatMapPicker
+                  selectedSeat={seatNote}
+                  onSelectSeat={setSeatNote}
+                  occupiedSeats={sessionReceipts
+                    .filter((r) => r.plateNumber === target.plateNumber && r.seat)
+                    .map((r) => r.seat)}
+                  capacity={activeOperatorVehicle?.capacity || 14}
+                />
               </div>
 
               {errorMsg && (
@@ -659,6 +805,7 @@ export function PassengerPayPortal({
               </button>
             </form>
           )}
+          </div>
         </div>
 
         {/* Right: Passenger Receipts & Integration Guide */}
@@ -692,7 +839,8 @@ export function PassengerPayPortal({
                         {r.plateNumber} · {r.code}
                       </div>
                       <div className="text-slate-500">
-                        {r.stage} · {r.time}
+                        {r.stage}
+                        {r.seat ? ` · ${r.seat}` : ''} · {r.time}
                       </div>
                     </div>
                     <div className="font-mono font-semibold text-emerald-700 tabular-nums">
@@ -768,16 +916,19 @@ export function PassengerPayPortal({
 
   if (isPublicPassengerView) {
     return (
-      <div className="min-h-screen bg-slate-50">
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between">
+      <div className="min-h-screen bg-[#F4F7F9]">
+        <header className="h-16 bg-slate-950 border-b border-slate-800 px-4 sm:px-8 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <span className="text-lg font-bold tracking-tight text-slate-900">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shrink-0">
+              <Bus className="w-4 h-4" />
+            </div>
+            <span className="text-lg font-bold tracking-tight text-white">
               NauliLedger
             </span>
-            <span className="text-slate-300" aria-hidden="true">
+            <span className="text-slate-600 hidden sm:inline" aria-hidden="true">
               ·
             </span>
-            <span className="text-xs font-medium text-emerald-700">
+            <span className="text-xs font-medium text-emerald-400 hidden sm:inline">
               Passenger Fare Dashboard
             </span>
           </div>
@@ -785,14 +936,33 @@ export function PassengerPayPortal({
             <button
               type="button"
               onClick={onExitStandalone}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-700 hover:bg-slate-800 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Operator Login</span>
             </button>
           )}
         </header>
-        <main className="max-w-5xl mx-auto p-4 sm:p-8">{mainContent()}</main>
+        <main className="max-w-5xl mx-auto p-4 sm:p-8 space-y-6">
+          <div className="relative rounded-xl overflow-hidden bg-slate-900 border border-slate-200/90 min-h-[112px] flex items-end print:hidden">
+            <img
+              src={NAIROBI_CBD_BANNER}
+              alt="Aerial view of Nairobi central business district skyline"
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover object-[center_35%]"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-slate-950/90 via-slate-950/65 to-slate-950/25" />
+            <div className="relative z-10 px-5 py-4 sm:px-6 text-white">
+              <div className="text-xs font-semibold text-emerald-300 mb-0.5">
+                Nairobi Commuter M-Pesa Checkout
+              </div>
+              <h1 className="text-lg sm:text-xl font-bold tracking-tight">
+                Select Your Matatu &amp; Pay Fare Instantly
+              </h1>
+            </div>
+          </div>
+          {mainContent()}
+        </main>
       </div>
     );
   }

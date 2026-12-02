@@ -18,6 +18,7 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  BarChart3,
   Bus,
   CheckCircle2,
   LayoutDashboard,
@@ -26,8 +27,11 @@ import {
   Menu,
   Plus,
   Smartphone,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FleetTripsView } from './components/FleetTripsView';
 import { OverviewView } from './components/OverviewView';
@@ -36,6 +40,7 @@ import {
   type BroadcastFarePayload,
 } from './components/PassengerPayPortal';
 import { QuickCollectView } from './components/QuickCollectView';
+import { ReportsView } from './components/ReportsView';
 import { SignInScreen } from './components/SignInScreen';
 import { TransactionsView } from './components/TransactionsView';
 import {
@@ -45,13 +50,15 @@ import {
   handleFirestoreError,
   OperationType,
 } from './lib/firebase';
-import { seedSampleFleet } from './lib/seedData';
+import { seedFeaturedBuses, seedSampleFleet } from './lib/seedData';
+import { playFareChime } from './lib/sound';
 import {
   BLUEPRINT_LIMITS,
   createSafeDocId,
   formatKES,
   getTodayDateString,
   sanitizeMpesaCode,
+  sanitizeMpesaTill,
   sanitizePlateNumber,
   type PaymentInput,
   type TripInput,
@@ -65,6 +72,7 @@ import type {
   TripStatus,
   UserProfile,
   Vehicle,
+  VehicleStatus,
 } from './types/matatu';
 
 const NAV_ITEMS: { id: ActiveNavSection; label: string; icon: typeof LayoutDashboard }[] = [
@@ -72,6 +80,7 @@ const NAV_ITEMS: { id: ActiveNavSection; label: string; icon: typeof LayoutDashb
   { id: 'passenger_pay', label: 'Passenger Pay', icon: Smartphone },
   { id: 'transactions', label: 'Transactions', icon: ListChecks },
   { id: 'fleet', label: 'Fleet & QR', icon: Bus },
+  { id: 'reports', label: 'Reports', icon: BarChart3 },
 ];
 
 function parseStandaloneTarget() {
@@ -120,14 +129,20 @@ function WorkspaceApp() {
   const [payments, setPayments] = useState<Payment[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
+  const [addingFeaturedBuses, setAddingFeaturedBuses] = useState(false);
 
   const [activeSection, setActiveSection] = useState<ActiveNavSection>('overview');
   const [collectVehicleId, setCollectVehicleId] = useState<string | undefined>(undefined);
   const [selectedDate, setSelectedDate] = useState(getTodayDateString());
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [liveToast, setLiveToast] = useState<string | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(true);
 
   const processedFareIdsRef = useRef<Set<string>>(new Set());
+  const soundEnabledRef = useRef(soundEnabled);
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
 
   // 1. Auth state listener
   useEffect(() => {
@@ -318,6 +333,9 @@ function WorkspaceApp() {
         setLiveToast(
           `Fare received: ${formatKES(event.amount)} for ${event.plateNumber} (${event.mpesaCode})`
         );
+        if (soundEnabledRef.current) {
+          playFareChime();
+        }
         setTimeout(() => {
           setLiveToast((curr) =>
             curr && curr.includes(event.mpesaCode) ? null : curr
@@ -447,6 +465,23 @@ function WorkspaceApp() {
     }
   };
 
+  const handleAddFeaturedBuses = async () => {
+    if (!user) return;
+    setAddingFeaturedBuses(true);
+    try {
+      const added = await seedFeaturedBuses(
+        user.uid,
+        vehicles.map((v) => v.plateNumber)
+      );
+      if (added > 0) {
+        setLiveToast(`Added ${added} new electric & express buses to your matatu fleet!`);
+        setTimeout(() => setLiveToast(null), 5000);
+      }
+    } finally {
+      setAddingFeaturedBuses(false);
+    }
+  };
+
   // Firestore CRUD handlers with handleFirestoreError
   const handleCreateVehicle = async (input: VehicleInput) => {
     if (!user) return;
@@ -464,6 +499,7 @@ function WorkspaceApp() {
         dailyTarget: input.dailyTarget,
         mpesaTill: input.mpesaTill,
         status: input.status,
+        photoUrl: input.photoUrl || '',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
@@ -477,6 +513,7 @@ function WorkspaceApp() {
     const path = `vehicles/${vehicle.id}`;
     try {
       await updateDoc(doc(db, 'vehicles', vehicle.id), {
+        plateNumber: input.plateNumber,
         nickname: input.nickname,
         routeName: input.routeName,
         capacity: input.capacity,
@@ -485,8 +522,60 @@ function WorkspaceApp() {
         dailyTarget: input.dailyTarget,
         mpesaTill: input.mpesaTill,
         status: input.status,
+        photoUrl: input.photoUrl || '',
         updatedAt: serverTimestamp(),
       });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  };
+
+  const handleQuickUpdateVehicleStatus = async (vehicle: Vehicle, status: VehicleStatus) => {
+    if (!user) return;
+    const path = `vehicles/${vehicle.id}`;
+    try {
+      await updateDoc(doc(db, 'vehicles', vehicle.id), {
+        status,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  };
+
+  const handleQuickUpdateVehicleTill = async (vehicle: Vehicle, rawTill: string) => {
+    if (!user) return;
+    const mpesaTill = sanitizeMpesaTill(rawTill);
+    const path = `vehicles/${vehicle.id}`;
+    try {
+      await updateDoc(doc(db, 'vehicles', vehicle.id), {
+        mpesaTill,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  };
+
+  const handleUpdateProfile = async (updates: { displayName: string; saccoName: string }) => {
+    if (!user) return;
+    const path = `users/${user.uid}/private/profile`;
+    try {
+      await updateDoc(doc(db, 'users', user.uid, 'private', 'profile'), {
+        displayName: updates.displayName,
+        saccoName: updates.saccoName,
+        updatedAt: serverTimestamp(),
+      });
+      setProfile((prev) =>
+        prev
+          ? { ...prev, displayName: updates.displayName, saccoName: updates.saccoName }
+          : {
+              uid: user.uid,
+              displayName: updates.displayName,
+              email: user.email || '',
+              saccoName: updates.saccoName,
+            }
+      );
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, path);
     }
@@ -651,12 +740,21 @@ function WorkspaceApp() {
       ? 'Log Cash / Expense'
       : NAV_ITEMS.find((item) => item.id === activeSection)?.label || 'Live Dashboard';
 
+  const operatorInitials = (profile?.displayName || user.displayName || 'FO')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('');
+
   return (
-    <div className="min-h-screen bg-slate-50 flex">
+    <div className="min-h-screen bg-[#F4F7F9] flex">
       {/* Desktop Sidebar (240px) */}
-      <aside className="hidden lg:flex lg:w-60 lg:flex-col bg-white border-r border-slate-200 shrink-0">
-        <div className="h-16 px-6 flex items-center border-b border-slate-200">
-          <span className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap">
+      <aside className="hidden lg:flex lg:w-60 lg:flex-col bg-slate-950 text-slate-100 border-r border-slate-800 shrink-0">
+        <div className="h-16 px-5 flex items-center gap-3 border-b border-slate-800/90">
+          <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shrink-0">
+            <Bus className="w-4 h-4" />
+          </div>
+          <span className="text-lg font-bold tracking-tight text-white whitespace-nowrap">
             NauliLedger
           </span>
         </div>
@@ -670,32 +768,41 @@ function WorkspaceApp() {
                 key={item.id}
                 type="button"
                 onClick={() => handleNavigate(item.id)}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
+                className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors duration-150 cursor-pointer whitespace-nowrap ${
                   active
-                    ? 'bg-emerald-50 text-emerald-800'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    ? 'bg-emerald-500/15 text-emerald-300 font-semibold'
+                    : 'text-slate-400 hover:bg-slate-900 hover:text-slate-100'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${
+                    active ? 'text-emerald-400' : 'text-slate-500'
+                  }`}
+                />
                 <span>{item.label}</span>
               </button>
             );
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-200 space-y-3">
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-slate-900 truncate">
-              {profile?.displayName || user.displayName || 'Fleet Operator'}
+        <div className="p-4 border-t border-slate-800/90 space-y-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-slate-800 text-emerald-300 font-semibold text-xs flex items-center justify-center shrink-0">
+              {operatorInitials || 'NL'}
             </div>
-            <div className="text-xs text-slate-500 truncate">
-              {profile?.saccoName || 'Matatu Operations'}
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-white truncate">
+                {profile?.displayName || user.displayName || 'Fleet Operator'}
+              </div>
+              <div className="text-xs text-slate-400 truncate">
+                {profile?.saccoName || 'Matatu Operations'}
+              </div>
             </div>
           </div>
           <button
             type="button"
             onClick={() => void handleSignOut()}
-            className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-900 rounded-lg transition-colors duration-150 cursor-pointer whitespace-nowrap"
           >
             <LogOut className="w-3.5 h-3.5 shrink-0" />
             <span>Sign out</span>
@@ -707,18 +814,23 @@ function WorkspaceApp() {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-40 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-950/40"
+            className="fixed inset-0 bg-slate-950/60"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative w-64 bg-white h-full flex flex-col border-r border-slate-200 z-10">
-            <div className="h-16 px-5 flex items-center justify-between border-b border-slate-200">
-              <span className="text-lg font-bold tracking-tight text-slate-900">
-                NauliLedger
-              </span>
+          <aside className="relative w-64 bg-slate-950 text-slate-100 h-full flex flex-col border-r border-slate-800 z-10">
+            <div className="h-16 px-5 flex items-center justify-between border-b border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center text-white shrink-0">
+                  <Bus className="w-3.5 h-3.5" />
+                </div>
+                <span className="text-lg font-bold tracking-tight text-white">
+                  NauliLedger
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                className="p-1.5 text-slate-500 hover:text-slate-900 rounded cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-white rounded cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -734,21 +846,25 @@ function WorkspaceApp() {
                     onClick={() => handleNavigate(item.id)}
                     className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg transition-colors cursor-pointer ${
                       active
-                        ? 'bg-emerald-50 text-emerald-800'
-                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                        ? 'bg-emerald-500/15 text-emerald-300 font-semibold'
+                        : 'text-slate-400 hover:bg-slate-900 hover:text-slate-100'
                     }`}
                   >
-                    <Icon className="w-4 h-4 shrink-0" />
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        active ? 'text-emerald-400' : 'text-slate-500'
+                      }`}
+                    />
                     <span>{item.label}</span>
                   </button>
                 );
               })}
             </nav>
-            <div className="p-4 border-t border-slate-200">
+            <div className="p-4 border-t border-slate-800">
               <button
                 type="button"
                 onClick={() => void handleSignOut()}
-                className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 rounded-lg cursor-pointer"
+                className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-900 rounded-lg cursor-pointer"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>Sign out</span>
@@ -760,7 +876,7 @@ function WorkspaceApp() {
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 shrink-0">
+        <header className="h-16 bg-white/95 backdrop-blur-sm border-b border-slate-200/90 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 shrink-0 sticky top-0 z-20">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -779,7 +895,25 @@ function WorkspaceApp() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSoundEnabled((prev) => !prev)}
+              aria-label={soundEnabled ? 'Mute fare chime' : 'Enable fare chime'}
+              title={soundEnabled ? 'Sound chime on for incoming fares' : 'Sound chime muted'}
+              className={`inline-flex items-center gap-1.5 h-9 px-2.5 text-xs font-medium rounded-lg border transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
+                soundEnabled
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800 hover:bg-emerald-100'
+                  : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'
+              }`}
+            >
+              {soundEnabled ? (
+                <Volume2 className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <VolumeX className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="hidden sm:inline">{soundEnabled ? 'Chime On' : 'Muted'}</span>
+            </button>
             <input
               type="date"
               aria-label="Shift Date"
@@ -793,7 +927,7 @@ function WorkspaceApp() {
               <button
                 type="button"
                 onClick={() => handleNavigate('collect')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Log Cash / Expense</span>
@@ -802,21 +936,29 @@ function WorkspaceApp() {
           </div>
         </header>
 
-        {liveToast && (
-          <div className="bg-emerald-700 text-white px-4 sm:px-6 lg:px-8 py-2.5 text-xs font-medium flex items-center justify-between gap-4">
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>{liveToast}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setLiveToast(null)}
-              className="p-1 hover:bg-emerald-800 rounded cursor-pointer"
+        <AnimatePresence>
+          {liveToast && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.18 }}
+              className="bg-gradient-to-r from-emerald-700 to-teal-700 text-white px-4 sm:px-6 lg:px-8 py-2.5 text-xs font-medium flex items-center justify-between gap-4"
             >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{liveToast}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLiveToast(null)}
+                className="p-1 hover:bg-emerald-800 rounded cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1280px] w-full mx-auto">
           {activeSection === 'overview' && (
@@ -874,12 +1016,27 @@ function WorkspaceApp() {
               trips={trips}
               payments={payments}
               selectedDate={selectedDate}
+              addingFeaturedBuses={addingFeaturedBuses}
+              onAddFeaturedBuses={handleAddFeaturedBuses}
               onCreateVehicle={handleCreateVehicle}
               onUpdateVehicle={handleUpdateVehicle}
+              onQuickUpdateVehicleStatus={handleQuickUpdateVehicleStatus}
+              onQuickUpdateVehicleTill={handleQuickUpdateVehicleTill}
               onDeleteVehicle={handleDeleteVehicle}
               onCreateTrip={handleCreateTrip}
               onUpdateTrip={handleUpdateTrip}
               onDeleteTrip={handleDeleteTrip}
+            />
+          )}
+
+          {activeSection === 'reports' && (
+            <ReportsView
+              vehicles={vehicles}
+              trips={trips}
+              payments={payments}
+              selectedDate={selectedDate}
+              profile={profile}
+              onUpdateProfile={handleUpdateProfile}
             />
           )}
         </main>

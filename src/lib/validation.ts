@@ -12,22 +12,24 @@ export const BLUEPRINT_LIMITS = {
   platePattern: /^[A-Z0-9 ]+$/,
   mpesaTillPattern: /^[A-Za-z0-9\- ]*$/,
   mpesaCodePattern: /^[A-Z0-9\-]*$/,
+  photoUrlPattern: /^(|none|preset:[a-z0-9\-]+|data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+|https:\/\/.+)$/,
   datePattern: /^\d{4}-\d{2}-\d{2}$/,
   timePattern: /^\d{2}:\d{2}$/,
   maxIdLength: 128,
   plateMin: 4,
   plateMax: 16,
-  nicknameMin: 2,
+  nicknameMin: 0,
   nicknameMax: 48,
-  routeMin: 2,
+  routeMin: 0,
   routeMax: 64,
-  crewMin: 2,
+  crewMin: 0,
   crewMax: 48,
   capacityMin: 7,
   capacityMax: 67,
   targetMin: 500,
   targetMax: 100000,
   mpesaTillMax: 24,
+  photoUrlMax: 48000,
   baseFareMin: 10,
   baseFareMax: 5000,
   passengerMin: 0,
@@ -98,6 +100,13 @@ export function sanitizeMpesaCode(raw: string): string {
     .slice(0, BLUEPRINT_LIMITS.mpesaCodeMax);
 }
 
+export function sanitizeMpesaTill(raw: string): string {
+  return raw
+    .replace(/[^A-Za-z0-9\- ]/g, '')
+    .trim()
+    .slice(0, BLUEPRINT_LIMITS.mpesaTillMax);
+}
+
 export interface VehicleInput {
   plateNumber: string;
   nickname: string;
@@ -108,6 +117,7 @@ export interface VehicleInput {
   dailyTarget: number;
   mpesaTill: string;
   status: VehicleStatus;
+  photoUrl?: string;
 }
 
 export function validateVehicleInput(input: VehicleInput): {
@@ -120,10 +130,8 @@ export function validateVehicleInput(input: VehicleInput): {
   const routeName = input.routeName.trim().slice(0, BLUEPRINT_LIMITS.routeMax);
   const driverName = input.driverName.trim().slice(0, BLUEPRINT_LIMITS.crewMax);
   const conductorName = input.conductorName.trim().slice(0, BLUEPRINT_LIMITS.crewMax);
-  const mpesaTill = input.mpesaTill
-    .replace(/[^A-Za-z0-9\- ]/g, '')
-    .trim()
-    .slice(0, BLUEPRINT_LIMITS.mpesaTillMax);
+  const mpesaTill = sanitizeMpesaTill(input.mpesaTill);
+  const photoUrl = (input.photoUrl || '').trim();
   const capacity = Math.round(Number(input.capacity));
   const dailyTarget = Number(input.dailyTarget);
 
@@ -133,23 +141,23 @@ export function validateVehicleInput(input: VehicleInput): {
   ) {
     return { valid: false, error: 'Plate number must be 4–16 uppercase letters/digits (e.g., KDM 482Q).' };
   }
-  if (nickname.length < BLUEPRINT_LIMITS.nicknameMin) {
-    return { valid: false, error: 'Vehicle name must be at least 2 characters.' };
-  }
-  if (routeName.length < BLUEPRINT_LIMITS.routeMin) {
-    return { valid: false, error: 'Route name must be at least 2 characters.' };
-  }
   if (!Number.isInteger(capacity) || capacity < BLUEPRINT_LIMITS.capacityMin || capacity > BLUEPRINT_LIMITS.capacityMax) {
     return { valid: false, error: 'Seat capacity must be between 7 and 67.' };
-  }
-  if (driverName.length < BLUEPRINT_LIMITS.crewMin || conductorName.length < BLUEPRINT_LIMITS.crewMin) {
-    return { valid: false, error: 'Driver and conductor names must be at least 2 characters.' };
   }
   if (!Number.isFinite(dailyTarget) || dailyTarget < BLUEPRINT_LIMITS.targetMin || dailyTarget > BLUEPRINT_LIMITS.targetMax) {
     return { valid: false, error: 'Daily target must be between KES 500 and KES 100,000.' };
   }
   if (!VEHICLE_STATUSES.includes(input.status)) {
     return { valid: false, error: 'Invalid vehicle status.' };
+  }
+  if (
+    photoUrl.length > BLUEPRINT_LIMITS.photoUrlMax ||
+    !BLUEPRINT_LIMITS.photoUrlPattern.test(photoUrl)
+  ) {
+    return {
+      valid: false,
+      error: 'Vehicle photo could not be processed. Please choose a smaller image.',
+    };
   }
 
   return {
@@ -164,6 +172,7 @@ export function validateVehicleInput(input: VehicleInput): {
       dailyTarget,
       mpesaTill,
       status: input.status,
+      photoUrl,
     },
   };
 }

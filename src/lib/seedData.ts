@@ -1,12 +1,120 @@
 import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
-import { createSafeDocId, getTodayDateString } from './validation';
+import { createSafeDocId, getTodayDateString, sanitizePlateNumber } from './validation';
+import type { VehicleStatus } from '../types/matatu';
+
+export interface SeedVehiclePreset {
+  plateNumber: string;
+  nickname: string;
+  routeName: string;
+  capacity: number;
+  driverName: string;
+  conductorName: string;
+  dailyTarget: number;
+  mpesaTill: string;
+  status: VehicleStatus;
+}
+
+export const FEATURED_BUS_PRESETS: SeedVehiclePreset[] = [
+  {
+    plateNumber: 'KDN 604E',
+    nickname: 'Nairobi City Electric',
+    routeName: 'Route 23 - Expressway to CBD',
+    capacity: 33,
+    driverName: 'Daniel Mutiso',
+    conductorName: 'Grace Wambui',
+    dailyTarget: 14000,
+    mpesaTill: 'Till 584924',
+    status: 'Active',
+  },
+  {
+    plateNumber: 'KDP 218H',
+    nickname: 'Safari Sunset Coach',
+    routeName: 'Route 102 - CBD to Kikuyu',
+    capacity: 45,
+    driverName: 'George Kariuki',
+    conductorName: 'Mercy Achieng',
+    dailyTarget: 16000,
+    mpesaTill: 'Till 584925',
+    status: 'Active',
+  },
+  {
+    plateNumber: 'KDN 889T',
+    nickname: 'Metro Green Electric',
+    routeName: 'Route 19C - Kencom to Komarock',
+    capacity: 33,
+    driverName: 'Hassan Abdi',
+    conductorName: 'Rose Njeri',
+    dailyTarget: 13500,
+    mpesaTill: 'Till 584926',
+    status: 'Active',
+  },
+];
+
+export async function seedFeaturedBuses(
+  ownerId: string,
+  existingPlates: string[]
+): Promise<number> {
+  const existingSet = new Set(existingPlates.map((p) => sanitizePlateNumber(p)));
+  const missing = FEATURED_BUS_PRESETS.filter(
+    (preset) => !existingSet.has(sanitizePlateNumber(preset.plateNumber))
+  );
+
+  if (missing.length === 0) {
+    return 0;
+  }
+
+  const today = getTodayDateString();
+  const batch = writeBatch(db);
+
+  for (const v of missing) {
+    const vehicleId = createSafeDocId('veh');
+    batch.set(doc(db, 'vehicles', vehicleId), {
+      ownerId,
+      plateNumber: v.plateNumber,
+      nickname: v.nickname,
+      routeName: v.routeName,
+      capacity: v.capacity,
+      driverName: v.driverName,
+      conductorName: v.conductorName,
+      dailyTarget: v.dailyTarget,
+      mpesaTill: v.mpesaTill,
+      status: v.status,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    const tripId = createSafeDocId('trip');
+    batch.set(doc(db, 'trips', tripId), {
+      ownerId,
+      vehicleId,
+      plateNumber: v.plateNumber,
+      routeName: v.routeName,
+      direction: 'Inbound to CBD',
+      shiftDate: today,
+      departureTime: '07:30',
+      baseFare: 120,
+      passengerCount: 18,
+      status: 'In Progress',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await batch.commit();
+    return missing.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'vehicles/trips');
+    return 0;
+  }
+}
 
 export async function seedSampleFleet(ownerId: string): Promise<void> {
   const today = getTodayDateString();
   const batch = writeBatch(db);
 
-  const vehicles = [
+  const vehicles: (SeedVehiclePreset & { id: string })[] = [
     {
       id: createSafeDocId('veh'),
       plateNumber: 'KDM 482Q',
@@ -55,6 +163,10 @@ export async function seedSampleFleet(ownerId: string): Promise<void> {
       mpesaTill: 'Till 584923',
       status: 'In Garage',
     },
+    ...FEATURED_BUS_PRESETS.map((preset) => ({
+      id: createSafeDocId('veh'),
+      ...preset,
+    })),
   ];
 
   for (const v of vehicles) {
@@ -109,6 +221,24 @@ export async function seedSampleFleet(ownerId: string): Promise<void> {
       departureTime: '07:10',
       baseFare: 100,
       passengerCount: 29,
+      status: 'In Progress',
+    },
+    {
+      id: createSafeDocId('trip'),
+      vehicle: vehicles[4],
+      direction: 'Inbound to CBD',
+      departureTime: '07:25',
+      baseFare: 120,
+      passengerCount: 27,
+      status: 'In Progress',
+    },
+    {
+      id: createSafeDocId('trip'),
+      vehicle: vehicles[5],
+      direction: 'Outbound',
+      departureTime: '08:15',
+      baseFare: 150,
+      passengerCount: 31,
       status: 'In Progress',
     },
   ];
@@ -274,6 +404,42 @@ export async function seedSampleFleet(ownerId: string): Promise<void> {
       stage: 'Railways',
       status: 'Verified',
       notes: 'Standard morning shift allowance',
+    },
+    {
+      vehicle: vehicles[4],
+      tripId: trips[4].id,
+      txType: 'Passenger Fare',
+      channel: 'M-Pesa Till',
+      amount: 3240,
+      mpesaCode: 'UJL9E44C8X',
+      payerRef: '27 electric fares',
+      stage: 'Kencom',
+      status: 'Verified',
+      notes: 'Expressway electric coach digital batch',
+    },
+    {
+      vehicle: vehicles[5],
+      tripId: trips[5].id,
+      txType: 'Passenger Fare',
+      channel: 'M-Pesa Till',
+      amount: 4650,
+      mpesaCode: 'UJL9H81P2Q',
+      payerRef: '31 coach seats',
+      stage: 'Railways',
+      status: 'Verified',
+      notes: 'Kikuyu express morning run',
+    },
+    {
+      vehicle: vehicles[6],
+      tripId: '',
+      txType: 'Passenger Fare',
+      channel: 'M-Pesa Till',
+      amount: 2100,
+      mpesaCode: 'UJL9K19W5Z',
+      payerRef: '21 CBD fares',
+      stage: 'Kencom',
+      status: 'Verified',
+      notes: 'Metro Green CBD shuttle fares',
     },
   ];
 

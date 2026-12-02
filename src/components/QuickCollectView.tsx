@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, CheckCircle2, Plus } from 'lucide-react';
+import { Armchair, Check, CheckCircle2, Plus } from 'lucide-react';
 import {
   formatKES,
   PAYMENT_CHANNELS,
@@ -18,6 +18,7 @@ import type {
   Trip,
   Vehicle,
 } from '../types/matatu';
+import { SeatMapPicker } from './SeatMapPicker';
 import { PaymentStatusLabel } from './StatusLabel';
 
 interface QuickCollectViewProps {
@@ -55,6 +56,7 @@ export function QuickCollectView({
   const [status, setStatus] = useState<PaymentStatus>('Verified');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [showSeatMap, setShowSeatMap] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -170,45 +172,56 @@ export function QuickCollectView({
       {/* Left: Fast Fare & Expense Capture Form */}
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-5"
+        className="lg:col-span-7 bg-white border border-slate-200/90 rounded-xl overflow-hidden"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-900">Quick Payment Capture</h2>
-            <p className="text-xs text-slate-500">
-              Record passenger fares, M-Pesa Till receipts, fuel, or daily remittances for{' '}
-              {selectedDate}
-            </p>
+        <div className="h-1 bg-gradient-to-r from-emerald-600 via-teal-500 to-amber-500" />
+        <div className="p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900">Quick Payment Capture</h2>
+              <p className="text-xs text-slate-500">
+                Record passenger fares, M-Pesa Till receipts, fuel, or daily remittances for{' '}
+                {selectedDate}
+              </p>
+            </div>
+            {selectedVehicle?.mpesaTill && (
+              <span className="font-mono text-xs font-semibold text-emerald-800">
+                {selectedVehicle.mpesaTill}
+              </span>
+            )}
           </div>
-          {selectedVehicle?.mpesaTill && (
-            <span className="font-mono text-xs font-medium text-slate-700">
-              {selectedVehicle.mpesaTill}
-            </span>
-          )}
-        </div>
 
-        {/* Transaction Type */}
-        <div>
-          <label className="block text-xs font-medium text-slate-700 mb-2">
-            Transaction Type
-          </label>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-slate-100 rounded-lg">
-            {PAYMENT_TX_TYPES.map((type) => (
-              <button
-                key={type}
-                type="button"
-                onClick={() => setTxType(type)}
-                className={`px-2.5 py-2 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap truncate ${
-                  txType === type
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {type}
-              </button>
-            ))}
+          {/* Transaction Type */}
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-2">
+              Transaction Type
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-slate-100 rounded-lg">
+              {PAYMENT_TX_TYPES.map((type) => {
+                const isSelected = txType === type;
+                const activeTone =
+                  type === 'Passenger Fare'
+                    ? 'bg-emerald-700 text-white'
+                    : type === 'Target Remittance'
+                      ? 'bg-blue-700 text-white'
+                      : 'bg-amber-600 text-white';
+                return (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => setTxType(type)}
+                    className={`px-2.5 py-2 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap truncate ${
+                      isSelected
+                        ? `${activeTone} shadow-sm`
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {type}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
 
         {/* Vehicle & Optional Trip */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -329,9 +342,21 @@ export function QuickCollectView({
           </div>
 
           <div>
-            <label htmlFor="qc-payer" className="block text-xs font-medium text-slate-700 mb-1.5">
-              Seat / Phone / Payee Reference
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label htmlFor="qc-payer" className="block text-xs font-medium text-slate-700">
+                Seat / Phone / Payee Reference
+              </label>
+              {txType === 'Passenger Fare' && (
+                <button
+                  type="button"
+                  onClick={() => setShowSeatMap((prev) => !prev)}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:text-emerald-800 cursor-pointer"
+                >
+                  <Armchair className="w-3.5 h-3.5" />
+                  <span>{showSeatMap ? 'Hide Seat Map' : 'Pick Seat'}</span>
+                </button>
+              )}
+            </div>
             <input
               id="qc-payer"
               type="text"
@@ -343,6 +368,17 @@ export function QuickCollectView({
             />
           </div>
         </div>
+
+        {txType === 'Passenger Fare' && showSeatMap && (
+          <SeatMapPicker
+            selectedSeat={payerRef}
+            onSelectSeat={(seat) => setPayerRef(seat)}
+            occupiedSeats={vehicleShiftPayments
+              .filter((p) => p.txType === 'Passenger Fare' && p.payerRef)
+              .map((p) => p.payerRef)}
+            capacity={selectedVehicle?.capacity || 14}
+          />
+        )}
 
         {/* Stage / Stop + Reconciliation Status */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -428,41 +464,44 @@ export function QuickCollectView({
           </div>
         )}
 
-        <div className="pt-2 flex items-center justify-end gap-3">
-          <button
-            type="submit"
-            disabled={submitting}
-            className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{submitting ? 'Saving...' : `Record ${txType}`}</span>
-          </button>
+          <div className="pt-2 flex items-center justify-end gap-3">
+            <button
+              type="submit"
+              disabled={submitting}
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{submitting ? 'Saving...' : `Record ${txType}`}</span>
+            </button>
+          </div>
         </div>
       </form>
 
       {/* Right: Live Selected Vehicle Shift Summary */}
       <div className="lg:col-span-5 space-y-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-6">
-          <div className="flex items-center justify-between gap-2 mb-4">
-            <div>
-              <div className="font-mono text-base font-bold text-slate-900">
-                {selectedVehicle?.plateNumber}
+        <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden">
+          <div className="h-1 bg-gradient-to-r from-emerald-500 to-teal-500" />
+          <div className="p-6">
+            <div className="flex items-center justify-between gap-2 mb-4">
+              <div>
+                <div className="font-mono text-base font-bold text-slate-900">
+                  {selectedVehicle?.plateNumber}
+                </div>
+                <div className="text-xs text-slate-500">
+                  {selectedVehicle?.nickname} · {selectedVehicle?.routeName}
+                </div>
               </div>
-              <div className="text-xs text-slate-500">
-                {selectedVehicle?.nickname} · {selectedVehicle?.routeName}
-              </div>
+              <span className="font-mono text-sm font-semibold text-emerald-700 tabular-nums">
+                {targetPct}% target
+              </span>
             </div>
-            <span className="font-mono text-sm font-semibold text-emerald-700 tabular-nums">
-              {targetPct}% target
-            </span>
-          </div>
 
-          <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden mb-5">
-            <div
-              className="h-full bg-emerald-600 transition-all duration-300"
-              style={{ width: `${targetPct}%` }}
-            />
-          </div>
+            <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden mb-5">
+              <div
+                className="h-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all duration-300"
+                style={{ width: `${targetPct}%` }}
+              />
+            </div>
 
           <div className="grid grid-cols-3 gap-3 pt-4 border-t border-slate-100">
             <div>
@@ -483,6 +522,7 @@ export function QuickCollectView({
                 {formatKES(shiftNet)}
               </div>
             </div>
+          </div>
           </div>
         </div>
 

@@ -38,6 +38,7 @@ interface PublicVehicleDirectoryEntry {
   routeName: string;
   mpesaTill: string;
   defaultFare: number;
+  photoUrl?: string;
 }
 
 interface PendingStkRequest {
@@ -230,7 +231,7 @@ async function requireFirebaseUser(
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '256kb' }));
+  app.use(express.json({ limit: '2mb' }));
 
   // Public integration config status (never returns secrets)
   app.get('/api/mpesa/config-status', (req: Request, res: Response) => {
@@ -256,6 +257,7 @@ async function startServer() {
         return;
       }
 
+      const photoPattern = /^(|none|preset:[a-z0-9\-]+|data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+|https:\/\/.+)$/;
       const sanitized: PublicVehicleDirectoryEntry[] = [];
       for (const item of body.vehicles.slice(0, 100)) {
         if (!item || typeof item !== 'object') continue;
@@ -269,6 +271,9 @@ async function startServer() {
         const routeName = typeof v.routeName === 'string' ? v.routeName.trim().slice(0, 64) : '';
         const mpesaTill = typeof v.mpesaTill === 'string' ? v.mpesaTill.trim().slice(0, 24) : '';
         const status = typeof v.status === 'string' ? v.status : 'Active';
+        const rawPhoto = typeof v.photoUrl === 'string' ? v.photoUrl.trim() : '';
+        const photoUrl =
+          rawPhoto.length <= 48000 && photoPattern.test(rawPhoto) ? rawPhoto : '';
 
         if (!ID_PATTERN.test(id) || plateNumber.length < 4 || status !== 'Active') {
           continue;
@@ -277,10 +282,11 @@ async function startServer() {
           id,
           ownerId: uid,
           plateNumber,
-          nickname: nickname || 'Matatu',
-          routeName: routeName || 'Commuter Route',
+          nickname,
+          routeName,
           mpesaTill,
           defaultFare: 100,
+          photoUrl,
         });
       }
 
