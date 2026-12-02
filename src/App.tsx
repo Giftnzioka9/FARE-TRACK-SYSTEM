@@ -144,14 +144,54 @@ function WorkspaceApp() {
     soundEnabledRef.current = soundEnabled;
   }, [soundEnabled]);
 
-  // 1. Auth state listener
+  // 1. Auth state listener (restricted to verified authorized operator email)
   useEffect(() => {
     if (standaloneTarget) return;
-    const unsub = onAuthStateChanged(auth, (firebaseUser) => {
-      setUser(firebaseUser);
-      setAuthReady(true);
+    let active = true;
+    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (!firebaseUser) {
+        if (active) {
+          setUser(null);
+          setAuthReady(true);
+        }
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/auth/verify-operator-email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: firebaseUser.email || '' }),
+        });
+        const data = (await res.json()) as { authorized?: boolean };
+        if (!firebaseUser.emailVerified || !res.ok || !data.authorized) {
+          await signOut(auth);
+          if (active) {
+            setUser(null);
+            setAuthError('Access denied: Only the authorized operator email can sign in.');
+            setAuthReady(true);
+          }
+          return;
+        }
+      } catch {
+        await signOut(auth);
+        if (active) {
+          setUser(null);
+          setAuthError('Unable to verify operator authorization.');
+          setAuthReady(true);
+        }
+        return;
+      }
+
+      if (active) {
+        setUser(firebaseUser);
+        setAuthReady(true);
+      }
     });
-    return () => unsub();
+    return () => {
+      active = false;
+      unsub();
+    };
   }, [standaloneTarget]);
 
   // 2. Ensure private operator profile exists on sign-in
@@ -276,7 +316,7 @@ function WorkspaceApp() {
     };
   }, [authReady, user]);
 
-  // 3b. Publish non-PII active vehicle directory for public Passenger Dashboard
+  // 3b. Publish non-PII active vehicle directory for public Passenger Dashboard (server cache + Firestore /public_fleet)
   useEffect(() => {
     if (!authReady || !user || dataLoading) return;
     const syncDirectory = async () => {
@@ -293,6 +333,32 @@ function WorkspaceApp() {
       } catch {
         // Ignore transient sync failures
       }
+
+      await Promise.all(
+        vehicles.map(async (v) => {
+          const publicRef = doc(db, 'public_fleet', v.id);
+          try {
+            if (v.status === 'Active') {
+              await setDoc(publicRef, {
+                ownerId: user.uid,
+                vehicleId: v.id,
+                plateNumber: sanitizePlateNumber(v.plateNumber),
+                nickname: (v.nickname || '').slice(0, 48),
+                routeName: (v.routeName || '').slice(0, 64),
+                mpesaTill: sanitizeMpesaTill(v.mpesaTill || ''),
+                defaultFare: 100,
+                photoUrl: (v.photoUrl || '').slice(0, 48000),
+                status: 'Active',
+                updatedAt: serverTimestamp(),
+              });
+            } else {
+              await deleteDoc(publicRef);
+            }
+          } catch {
+            // Ignore transient public directory sync errors
+          }
+        })
+      );
     };
     void syncDirectory();
   }, [authReady, user, vehicles, dataLoading]);
@@ -405,35 +471,35 @@ function WorkspaceApp() {
   }, [authReady, user, ingestIncomingFare]);
 
   if (standaloneTarget) {
-    return (
-      <PassengerPayPortal
-        standaloneTarget={standaloneTarget}
-        onExitStandalone={() => {
-          window.history.replaceState({}, '', '/');
-          setStandalonePassengerMode(false);
-          window.location.reload();
-        }}
-      />
-    );
+    return <PassengerPayPortal standaloneTarget={standaloneTarget} />;
   }
 
   if (standalonePassengerMode && !user) {
-    return (
-      <PassengerPayPortal
-        standaloneMode
-        onExitStandalone={() => {
-          window.history.replaceState({}, '', '/');
-          setStandalonePassengerMode(false);
-        }}
-      />
-    );
+    return <PassengerPayPortal standaloneMode />;
   }
 
-  const handleSignIn = async () => {
+  const handleSignIn = async (operatorEmail?: string) => {
     setAuthError(null);
     setSigningIn(true);
     try {
-      await signInWithPopup(auth, googleProvider);
+      if (operatorEmail) {
+        googleProvider.setCustomParameters({
+          login_hint: operatorEmail,
+          prompt: 'select_account',
+        });
+      }
+      const result = await signInWithPopup(auth, googleProvider);
+      const res = await fetch('/api/auth/verify-operator-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: result.user.email || '' }),
+      });
+      const data = (await res.json()) as { authorized?: boolean };
+      if (!result.user.emailVerified || !res.ok || !data.authorized) {
+        await signOut(auth);
+        setUser(null);
+        setAuthError('Access denied: Only the authorized operator email can sign in.');
+      }
     } catch (err) {
       setAuthError(
         err instanceof Error ? err.message : 'Unable to sign in with Google.'
@@ -585,6 +651,7 @@ function WorkspaceApp() {
     if (!user) return;
     const path = `vehicles/${vehicleId}`;
     try {
+      await deleteDoc(doc(db, 'public_fleet', vehicleId)).catch(() => {});
       await deleteDoc(doc(db, 'vehicles', vehicleId));
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, path);

@@ -101,6 +101,10 @@ function getMpesaCallbackToken(): string {
   return cleanEnvVal(process.env.MPESA_CALLBACK_TOKEN || process.env.MPESA_CALLBACK_TOKE);
 }
 
+const OPERATOR_EMAIL = cleanEnvVal(
+  process.env.OPERATOR_EMAIL || 'nziokagift016@gmail.com'
+).toLowerCase();
+
 function getMissingDarajaKeys(): string[] {
   const missing: string[] = [];
   if (!process.env.MPESA_CONSUMER_KEY || !String(process.env.MPESA_CONSUMER_KEY).trim()) {
@@ -222,6 +226,11 @@ async function requireFirebaseUser(
   }
   try {
     const decoded = await adminAuth.verifyIdToken(token);
+    const email = (decoded.email || '').trim().toLowerCase();
+    if (!decoded.email_verified || !email || email !== OPERATOR_EMAIL) {
+      res.status(403).json({ error: 'Only the authorized fleet operator account is permitted.' });
+      return;
+    }
     req.uid = decoded.uid;
     next();
   } catch {
@@ -232,6 +241,18 @@ async function requireFirebaseUser(
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
+
+  // Check whether an entered email matches the authorized operator email
+  app.post('/api/auth/verify-operator-email', (req: Request, res: Response) => {
+    const body = req.body as { email?: unknown };
+    const email =
+      typeof body?.email === 'string'
+        ? body.email.trim().toLowerCase().slice(0, 120)
+        : '';
+    res.json({
+      authorized: Boolean(email) && email === OPERATOR_EMAIL,
+    });
+  });
 
   // Public integration config status (never returns secrets)
   app.get('/api/mpesa/config-status', (req: Request, res: Response) => {

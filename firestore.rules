@@ -24,7 +24,9 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'nziokagift016@gmail.com';
     }
 
     function isOwner(userId) {
@@ -198,6 +200,42 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPublicVehicle(data) {
+      return data.keys().hasAll([
+          'ownerId', 'vehicleId', 'plateNumber', 'nickname', 'routeName',
+          'mpesaTill', 'defaultFare', 'photoUrl', 'status', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'vehicleId', 'plateNumber', 'nickname', 'routeName',
+          'mpesaTill', 'defaultFare', 'photoUrl', 'status', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.vehicleId is string
+        && isValidId(data.vehicleId)
+        && data.plateNumber is string
+        && data.plateNumber.size() >= 4
+        && data.plateNumber.size() <= 16
+        && data.plateNumber.matches('^[A-Z0-9 ]+$')
+        && data.nickname is string
+        && data.nickname.size() <= 48
+        && data.routeName is string
+        && data.routeName.size() <= 64
+        && data.mpesaTill is string
+        && data.mpesaTill.size() <= 24
+        && data.mpesaTill.matches('^[A-Za-z0-9\\- ]*$')
+        && (data.defaultFare is int || data.defaultFare is float)
+        && data.defaultFare >= 10
+        && data.defaultFare <= 5000
+        && data.photoUrl is string
+        && data.photoUrl.size() <= 48000
+        && data.photoUrl.matches('^(|none|preset:[a-z0-9\\-]+|data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+|https://.+)$')
+        && data.status is string
+        && data.status == 'Active'
+        && data.updatedAt is timestamp;
+    }
+
     function ownsVehicle(vehicleId) {
       return exists(/databases/$(database)/documents/vehicles/$(vehicleId))
         && get(/databases/$(database)/documents/vehicles/$(vehicleId)).data.ownerId == request.auth.uid;
@@ -258,6 +296,37 @@ service cloud.firestore {
           || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           || incoming().diff(existing()).affectedKeys().hasOnly(['mpesaTill', 'updatedAt'])
         );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(vehicleId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // /public_fleet/{vehicleId} — Non-PII Active Matatus for Passenger Pay
+    // -------------------------------------------------------------------------
+    match /public_fleet/{vehicleId} {
+      allow get: if isValidId(vehicleId) && existing().status == 'Active';
+      allow list: if resource.data.status == 'Active';
+
+      allow create: if isVerifiedUser()
+        && isValidId(vehicleId)
+        && isValidPublicVehicle(incoming())
+        && incoming().vehicleId == vehicleId
+        && incoming().updatedAt == request.time
+        && ownsVehicle(vehicleId);
+
+      allow update: if isVerifiedUser()
+        && isValidId(vehicleId)
+        && existing().ownerId == request.auth.uid
+        && isValidPublicVehicle(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().vehicleId == existing().vehicleId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'plateNumber', 'nickname', 'routeName', 'mpesaTill',
+          'defaultFare', 'photoUrl', 'status', 'updatedAt'
+        ]);
 
       allow delete: if isVerifiedUser()
         && isValidId(vehicleId)

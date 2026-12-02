@@ -1,13 +1,15 @@
-import { useState } from 'react';
-import { ArrowRight, Bus, CheckCircle2, Smartphone, TrendingUp } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowRight, Bus, CheckCircle2, Mail, ShieldCheck, Smartphone, TrendingUp } from 'lucide-react';
 import { FEATURED_SHOWCASE_IMAGES, NAIROBI_SKYLINE_HERO } from '../lib/vehicleMedia';
 
 interface SignInScreenProps {
-  onSignIn: () => Promise<void>;
+  onSignIn: (operatorEmail?: string) => Promise<void>;
   onOpenPassengerDashboard: () => void;
   signingIn: boolean;
   authError: string | null;
 }
+
+const BASIC_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function SignInScreen({
   onSignIn,
@@ -16,6 +18,64 @@ export function SignInScreen({
   authError,
 }: SignInScreenProps) {
   const [imageError, setImageError] = useState(false);
+  const [emailInput, setEmailInput] = useState('');
+  const [checkingEmail, setCheckingEmail] = useState(false);
+  const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null);
+  const [emailRejected, setEmailRejected] = useState(false);
+
+  const checkOperatorEmail = async (rawEmail: string, showRejectionMessage: boolean) => {
+    const trimmed = rawEmail.trim().toLowerCase();
+    if (!BASIC_EMAIL_PATTERN.test(trimmed)) {
+      setVerifiedEmail(null);
+      if (showRejectionMessage) {
+        setEmailRejected(true);
+      }
+      return;
+    }
+
+    setCheckingEmail(true);
+    try {
+      const res = await fetch('/api/auth/verify-operator-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: trimmed }),
+      });
+      const data = (await res.json()) as { authorized?: boolean };
+      if (res.ok && data.authorized) {
+        setVerifiedEmail(trimmed);
+        setEmailRejected(false);
+      } else {
+        setVerifiedEmail(null);
+        if (showRejectionMessage) {
+          setEmailRejected(true);
+        }
+      }
+    } catch {
+      setVerifiedEmail(null);
+      if (showRejectionMessage) {
+        setEmailRejected(true);
+      }
+    } finally {
+      setCheckingEmail(false);
+    }
+  };
+
+  useEffect(() => {
+    const trimmed = emailInput.trim().toLowerCase();
+    setVerifiedEmail(null);
+    setEmailRejected(false);
+    if (!BASIC_EMAIL_PATTERN.test(trimmed)) return;
+
+    const timer = setTimeout(() => {
+      void checkOperatorEmail(trimmed, false);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [emailInput]);
+
+  const handleVerifySubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    void checkOperatorEmail(emailInput, true);
+  };
 
   return (
     <div className="min-h-screen bg-[#F4F7F9] flex flex-col lg:grid lg:grid-cols-12">
@@ -94,24 +154,74 @@ export function SignInScreen({
               </div>
             )}
 
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => void onSignIn()}
-                disabled={signingIn}
-                className="inline-flex items-center gap-2.5 px-5 py-3 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
-              >
-                <span>{signingIn ? 'Signing in...' : 'Operator Sign in with Google'}</span>
-                <ArrowRight className="w-4 h-4 shrink-0" />
-              </button>
-              <button
-                type="button"
-                onClick={onOpenPassengerDashboard}
-                className="inline-flex items-center gap-2 px-4 py-3 text-sm font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Smartphone className="w-4 h-4 shrink-0 text-emerald-700" />
-                <span>Passenger Fare Dashboard</span>
-              </button>
+            <div className="space-y-4">
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/90 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="operator-email-gate"
+                    className="text-xs font-semibold text-slate-800 flex items-center gap-1.5"
+                  >
+                    <Mail className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>Operator Access (Authorized Email Only)</span>
+                  </label>
+                  {verifiedEmail && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>Operator verified</span>
+                    </span>
+                  )}
+                </div>
+
+                <form onSubmit={handleVerifySubmit} className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    id="operator-email-gate"
+                    type="email"
+                    autoComplete="email"
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    placeholder="Enter operator email address"
+                    className="flex-1 h-10 px-3 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                  {!verifiedEmail && (
+                    <button
+                      type="submit"
+                      disabled={checkingEmail || !emailInput.trim()}
+                      className="h-10 px-4 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {checkingEmail ? 'Checking...' : 'Verify Email'}
+                    </button>
+                  )}
+                </form>
+
+                {emailRejected && !verifiedEmail && (
+                  <p className="text-xs text-slate-600">
+                    Operator login is restricted to the authorized fleet operator email. Passengers can pay fares below without signing in.
+                  </p>
+                )}
+
+                {verifiedEmail && (
+                  <button
+                    type="button"
+                    onClick={() => void onSignIn(verifiedEmail)}
+                    disabled={signingIn}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-5 py-2.5 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+                  >
+                    <span>{signingIn ? 'Signing in...' : `Sign in as Operator (${verifiedEmail})`}</span>
+                    <ArrowRight className="w-4 h-4 shrink-0" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={onOpenPassengerDashboard}
+                  className="inline-flex items-center gap-2 px-4 py-3 text-sm font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Smartphone className="w-4 h-4 shrink-0 text-emerald-700" />
+                  <span>Open Passenger Fare Dashboard</span>
+                </button>
+              </div>
             </div>
           </div>
 

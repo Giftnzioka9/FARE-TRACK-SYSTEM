@@ -1,7 +1,7 @@
 # Security Specification — Matatu Payment Tracking System
 
 ## 1. Data Invariants
-1. **Identity & Tenant Isolation**: Every `Vehicle`, `Trip`, `Payment`, and `UserProfile` belongs strictly to its `ownerId` / `uid`, which MUST match `request.auth.uid` with `request.auth.token.email_verified == true`.
+1. **Identity & Operator Email Isolation**: Every `Vehicle`, `Trip`, `Payment`, and `UserProfile` belongs strictly to its `ownerId` / `uid`, which MUST match `request.auth.uid` with `request.auth.token.email_verified == true` and `request.auth.token.email == 'nziokagift016@gmail.com'`.
 2. **Relational Integrity**: A `Trip` or `Payment` cannot exist without a valid `vehicleId` referencing an existing `/vehicles/{vehicleId}` document owned by `request.auth.uid`. When `payment.tripId != ""`, it must reference an existing `/trips/{tripId}` document owned by `request.auth.uid`.
 3. **Immutable Ownership & Timestamps**: `ownerId`, `vehicleId`, and `createdAt` cannot be modified after creation. `createdAt == request.time` on create; `updatedAt == request.time` on create and update.
 4. **Terminal State Locking**: Once a `Trip` reaches `status == 'Settled'`, no further updates are permitted. Once a `Payment` reaches `status == 'Verified'`, no further updates are permitted.

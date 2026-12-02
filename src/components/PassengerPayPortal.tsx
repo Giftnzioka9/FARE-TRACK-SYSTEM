@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  ArrowLeft,
   Bus,
   CheckCircle2,
   ExternalLink,
@@ -11,6 +10,8 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { motion } from 'motion/react';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 import { formatKES, getTodayDateString } from '../lib/validation';
 import { getVehicleMedia, NAIROBI_CBD_BANNER } from '../lib/vehicleMedia';
 import type { Vehicle } from '../types/matatu';
@@ -58,7 +59,6 @@ interface PassengerPayPortalProps {
   // Standalone QR target or full public passenger dashboard mode
   standaloneTarget?: PassengerTarget;
   standaloneMode?: boolean;
-  onExitStandalone?: () => void;
   // Inside signed-in operator workspace
   vehicles?: Vehicle[];
   ownerId?: string;
@@ -72,7 +72,6 @@ const STAGE_OPTIONS = ['Kencom', 'Railways', 'Prestige', 'Junction', 'Roysambu',
 export function PassengerPayPortal({
   standaloneTarget,
   standaloneMode = false,
-  onExitStandalone,
   vehicles = [],
   ownerId = '',
   selectedDate = getTodayDateString(),
@@ -119,29 +118,69 @@ export function PassengerPayPortal({
       .catch(() => {});
   }, []);
 
-  // Load non-PII active matatus when opened as public Passenger Dashboard
+  // Load non-PII active matatus from Firestore /public_fleet and server directory
   useEffect(() => {
-    if (!isPublicPassengerView) return;
+    if (!isPublicPassengerView || standaloneTarget) return;
     let active = true;
     setLoadingPublic(true);
+
+    let firestoreList: PassengerTarget[] = [];
+    let apiList: PassengerTarget[] = [];
+
+    const mergeLists = () => {
+      if (!active) return;
+      const byId = new Map<string, PassengerTarget>();
+      for (const item of apiList) {
+        const vid = item.vehicleId || (item as unknown as { id: string }).id;
+        if (vid) byId.set(vid, { ...item, vehicleId: vid });
+      }
+      for (const item of firestoreList) {
+        const vid = item.vehicleId || (item as unknown as { id: string }).id;
+        if (vid) byId.set(vid, { ...item, vehicleId: vid });
+      }
+      const merged = Array.from(byId.values()).sort((a, b) =>
+        a.plateNumber.localeCompare(b.plateNumber)
+      );
+      setPublicVehicles(merged);
+      if (!selectedVehicleId && merged[0]) {
+        setSelectedVehicleId(merged[0].vehicleId);
+      }
+    };
+
+    const unsub = onSnapshot(
+      query(collection(db, 'public_fleet'), where('status', '==', 'Active')),
+      (snap) => {
+        firestoreList = snap.docs.map((d) => {
+          const data = d.data() as PassengerTarget;
+          return {
+            ...data,
+            vehicleId: data.vehicleId || d.id,
+          };
+        });
+        mergeLists();
+        if (active) setLoadingPublic(false);
+      },
+      () => {
+        if (active) setLoadingPublic(false);
+      }
+    );
+
     fetch('/api/mpesa/public-vehicles')
       .then((r) => r.json())
       .then((data: { vehicles?: PassengerTarget[] }) => {
-        if (!active) return;
-        const list = Array.isArray(data.vehicles) ? data.vehicles : [];
-        setPublicVehicles(list);
-        if (!standaloneTarget && !selectedVehicleId && list[0]) {
-          setSelectedVehicleId(list[0].vehicleId || (list[0] as unknown as { id: string }).id);
-        }
+        apiList = Array.isArray(data.vehicles) ? data.vehicles : [];
+        mergeLists();
       })
       .catch(() => {})
       .finally(() => {
         if (active) setLoadingPublic(false);
       });
+
     return () => {
       active = false;
+      unsub();
     };
-  }, [isPublicPassengerView, standaloneTarget, selectedVehicleId]);
+  }, [isPublicPassengerView, standaloneTarget]);
 
   useEffect(() => {
     if (!isPublicPassengerView && !selectedVehicleId && vehicles[0]) {
@@ -373,19 +412,9 @@ export function PassengerPayPortal({
             No active matatus available yet
           </h2>
           <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
-            The fleet operator needs to sign in and register or load active matatus first,
-            or you can scan a matatu&apos;s QR sticker directly.
+            Active matatus are not listed right now. Please check back shortly or scan a
+            matatu&apos;s QR sticker directly to pay your fare.
           </p>
-          {onExitStandalone && (
-            <button
-              type="button"
-              onClick={onExitStandalone}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to Operator Sign-In</span>
-            </button>
-          )}
         </div>
       );
     }
@@ -932,16 +961,6 @@ export function PassengerPayPortal({
               Passenger Fare Dashboard
             </span>
           </div>
-          {onExitStandalone && (
-            <button
-              type="button"
-              onClick={onExitStandalone}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-700 hover:bg-slate-800 rounded-lg cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Operator Login</span>
-            </button>
-          )}
         </header>
         <main className="max-w-5xl mx-auto p-4 sm:p-8 space-y-6">
           <div className="relative rounded-xl overflow-hidden bg-slate-900 border border-slate-200/90 min-h-[112px] flex items-end print:hidden">
